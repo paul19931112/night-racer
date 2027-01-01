@@ -51,12 +51,13 @@ h2{font-size:1.7rem;font-weight:900;line-height:1.2}.sub{color:#fff;text-align:c
 #optbox{gap:.45rem}.two{display:grid;grid-template-columns:1fr 1fr;gap:.45rem .8rem}.two .seg{gap:.25rem}.two .seg button{padding:.45rem .1rem;font-size:.85rem;border-radius:.7rem;flex:1 1 0;white-space:nowrap}#bots button{flex:1 0 45%}
 @media (min-width:900px) and (min-height:600px){#start{position:sticky;bottom:-.4rem;z-index:2}}#lobby.tv .pl .e{padding:.1rem}
 @media (min-width:900px) and (orientation:landscape){#lobby.tv #joinbox{flex:0 1 22rem;min-width:0}#lobby.tv #hostbox{max-width:38rem;flex:1 1 0;min-width:0}#lobby.tv #map button{flex:1 0 17%;font-size:.8rem;padding:.3rem 0}#lobby.tv #bots button{flex:1 1 0}#lobby.tv #bots{grid-column:1/-1}}
+#hall{position:fixed;top:calc(env(safe-area-inset-top) + 5px);left:calc(env(safe-area-inset-left) + 8px);z-index:9;display:flex;align-items:center;gap:4px;min-height:40px;padding:0 13px 0 9px;border:3px solid #2a1c3a;border-radius:13px;background:#fff4dc;color:#2a1c3a;font-size:15px;font-weight:900;text-decoration:none;white-space:nowrap}#hall:active{transform:translateY(2px)}@media(max-width:480px){#hall{top:calc(env(safe-area-inset-top) + 40px)}}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div id="net" hidden></div>
 <div id="top"><button id="full">全螢幕</button><button id="mute">聲音</button><button id="bgm">音樂</button><button id="vib" hidden>震動</button><button id="back" hidden>回大廳</button><button id="quit" hidden>離開</button></div>
 
-<div class="scr" id="home">
+<div class="scr" id="home"><a id="hall" href="https://paul19931112.github.io/game-lobby/"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M12.5 3.5L6 10l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>遊戲大廳</a>
   <h1>夜市大賽車</h1><p class="sub" style="background:rgba(28,20,64,.8);border-radius:1rem;padding:.2rem 1rem">最多 8 人連線賽車</p>
   <div style="height:6rem"></div>
   <div class="card col">
