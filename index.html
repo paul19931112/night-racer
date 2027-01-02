@@ -60,16 +60,18 @@ h2{font-size:1.7rem;font-weight:900;line-height:1.2}.sub{color:#fff;text-align:c
 
 <div class="scr" id="home"><a id="hall" href="https://paul19931112.github.io/game-lobby/"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M12.5 3.5L6 10l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>遊戲大廳</a>
   <h1>夜市大賽車</h1><p class="sub" style="background:rgba(28,20,64,.8);border-radius:1rem;padding:.2rem 1rem">最多 8 人連線賽車</p>
-  <div style="height:6rem"></div>
+  <div style="height:2rem"></div>
   <div class="card col">
-    <div class="col" id="jbox"><input id="name" maxlength="8" placeholder="你的暱稱" autocomplete="off"><input id="rcode" maxlength="5" placeholder="房號（5 碼）" autocomplete="off" autocapitalize="characters"><button class="big red" id="join">加入遊戲</button></div>
-    <div class="col" id="hbox"><button class="big gold" id="hostTv">這台當主機大螢幕</button><button id="hostPlay">開房，這台也要一起玩</button></div>
+    <label class="lab" for="name">你的名稱（會記住，所有遊戲共用）</label><input id="name" maxlength="8" placeholder="輸入名稱" autocomplete="off">
+    <div id="rooms"></div>
+    <div class="col" id="hbox"><button class="big red" id="hostPlay">開房間一起玩</button><button class="big gold" id="hostTv">這台當主機大螢幕</button></div>
+    <details id="dbox"><summary style="cursor:pointer;padding:.3rem 0">用房號加入</summary><div style="display:flex;gap:.5rem;padding-top:.4rem"><input id="rcode" maxlength="5" placeholder="房號（5 碼）" autocomplete="off" autocapitalize="characters" aria-label="房號" style="flex:1;min-width:0"><button id="join">加入</button></div></details>
     <p class="msg" id="hmsg" role="status"></p>
   </div>
 </div>
 
 <div class="scr" id="lobby" hidden>
-  <div class="card col" id="joinbox"><p style="text-align:center">手機掃 QR Code 加入，每個人在自己手機選角色</p><canvas id="qr"></canvas><p class="lab" style="text-align:center">或開網頁輸入房號</p><div id="code"></div><button id="share">分享連結</button></div>
+  <div class="card col" id="joinbox"><p style="text-align:center">朋友在首頁的房間列表點一下就能加入，或掃 QR Code</p><canvas id="qr"></canvas><p class="lab" style="text-align:center">或開網頁輸入房號</p><div id="code"></div><button id="share">分享連結</button><div id="hset"></div></div>
   <div class="card col" id="hostbox">
     <div id="chbox" class="col"><h2>選你的角色</h2><div class="pick" id="pick"></div></div>
     <div class="pl" id="plist"></div>
@@ -349,7 +351,54 @@ const Net={
   wake(){if(this.mq)this.mq.wake();if(this.mq2)this.mq2.wake();},
   stop(){for(const k in this.links)this.drop(k);if(this.mq)this.mq.end();if(this.mq2)this.mq2.end();this.mq=this.mq2=this.good=null;this.via=null;this.mode=null;this.code='';}
 };
-window.Net=Net;
+Net.Mqtt=Mqtt;Net.BROKERS=BROKERS;window.Net=Net;
+})();
+</script><script>/* 房間列表與個人資料，所有遊戲和大廳共用同一份。
+   開著的房間每 3 秒在中繼站報到一次，11 秒沒報到就從列表拿掉。名稱和角色只存在這台手機。 */
+(function(){
+'use strict';
+const TOP='paulplay1/rooms/',AB='ABCDEFGHJKMNPQRSTUVWXYZ23456789',BASE='https://paul19931112.github.io/';
+const GAMES={fair:['夜市派對','night-fair','#a8449a'],snow:['雪球大戰','snow-battle','#3a82c8'],racer:['夜市賽車','night-racer','#d8642a'],dango:['糰子隱身術','dango-hush','#3f9a62'],drop:['空降大亂鬥','sky-drop','#5a6ad0']};
+const get=k=>{try{return localStorage.getItem(k)||'';}catch(e){return'';}},put=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
+const last=()=>{try{return sessionStorage.getItem('pg_last');}catch(e){return'';}},keep=c=>{try{sessionStorage.setItem('pg_last',c);}catch(e){}};
+const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;};
+const css=mk('style');css.textContent=`.rm{display:flex;flex-direction:column;gap:.45rem;width:100%}.rm-h{display:flex;justify-content:space-between;align-items:center;font-weight:900}.rm-h small{font-weight:700;opacity:.65}
+.rm-e{opacity:.7;font-size:.92em;text-align:center;padding:.5rem 0}.rm button.rm-i{display:flex;align-items:center;gap:.55rem;width:100%;text-align:left;padding:.5rem .7rem;font:inherit;font-weight:900;color:#2a1c3a;background:#fff;border:3px solid #2a1c3a;border-radius:.9rem;box-shadow:none;cursor:pointer;min-height:46px}.rm-i:disabled{opacity:.6}.rm-i b{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.rm-i i{font-style:normal;font-size:.78em;color:#fff;border-radius:.5rem;padding:.1rem .45rem;white-space:nowrap}.rm-i span{font-size:.86em;white-space:nowrap}.rm-i em{font-style:normal;font-size:.78em;background:#ffe08a;border-radius:.5rem;padding:.1rem .4rem;white-space:nowrap}
+.rm-l{max-height:13.5rem;overflow-y:auto;display:flex;flex-direction:column;gap:.4rem;touch-action:pan-y}
+.rm-pw{position:fixed;inset:0;z-index:60;background:rgba(15,10,35,.72);display:flex;align-items:center;justify-content:center;padding:1rem}.rm-pw>div{background:#fff8ea;color:#2a1c3a;border:4px solid #2a1c3a;border-radius:1.3rem;padding:1.1rem;width:100%;max-width:20rem;display:flex;flex-direction:column;gap:.7rem;text-align:center;font-weight:900}.rm-pw input{font:inherit;font-size:1.7rem;letter-spacing:.3em;text-align:center;border:3px solid #2a1c3a;border-radius:.8rem;padding:.4rem;width:100%;background:#fff;color:#2a1c3a;-webkit-user-select:text;user-select:text}.rm-pw div div{display:flex;gap:.5rem}.rm-pw button{flex:1;font:inherit;font-weight:900;min-height:46px;border:3px solid #2a1c3a;border-radius:.9rem;background:#fff;color:#2a1c3a}.rm-pw .ok{background:#ffc933}
+.rm-set{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;font-size:.92em}.rm-set button{flex:1;min-width:7.5rem;font:inherit;font-weight:900;padding:.5rem .5rem;box-shadow:none;border:3px solid #2a1c3a;border-radius:1rem;background:#fff;color:#2a1c3a;cursor:pointer;min-height:44px}`;document.head.append(css);
+const R={GAMES,
+ /* 個人資料 */
+ get name(){return get('pg_name');},set name(v){v=String(v||'').trim().slice(0,8);if(v)put('pg_name',v);},
+ get hero(){return get('pg_hero');},set hero(k){if(k)put('pg_hero',k);},
+ /* 房主：f() 回傳 {n 房主名,p 人數,m 上限,ph 0等待 1進行中}；null 就不公布 */
+ pw:'',show:true,
+ host(g,f){this.unhost();const say=()=>{const d=f();if(!d||!Net.code||!this.show)return;const s=JSON.stringify({g,c:Net.code,n:String(d.n||'').slice(0,8),p:d.p,m:d.m,ph:d.ph?1:0,l:this.pw?1:0});for(const m of[Net.mq,Net.mq2])if(m)m.pub(TOP+Net.code,s);};this.say=say;this.hv=setInterval(say,3000);this.code=Net.code;setTimeout(say,250);},
+ bye(){if(!this.code)return;const s=JSON.stringify({c:this.code,x:1});for(const m of[Net.mq,Net.mq2])if(m)m.pub(TOP+this.code,s);},
+ unhost(){if(this.hv){this.bye();clearInterval(this.hv);}this.hv=0;this.code='';},
+ /* 看列表：g 空字串代表全部遊戲 */
+ watch(g,cb){this.unwatch();const L=new Map();let k='';const emit=()=>{const t=Date.now();for(const[c,r]of L)if(t-r.t>11000)L.delete(c);const A=[...L.values()].sort((a,b)=>a.ph-b.ph||a.c.localeCompare(b.c)),n=JSON.stringify([A.map(r=>[r.c,r.n,r.p,r.ph,r.l,r.g]),this.w&&this.w.some(m=>m.up)]);if(n!==k){k=n;cb(A,!!(this.w&&this.w.some(m=>m.up)));}};
+   const on=(tp,s)=>{let d;try{d=JSON.parse(s);}catch(e){return;}if(!d||typeof d.c!=='string'||d.c.length!==5||![...d.c].every(x=>AB.includes(x))||tp!==TOP+d.c)return;if(d.x){if(L.delete(d.c))emit();return;}if(!GAMES[d.g]||(g&&d.g!==g)||(L.size>=60&&!L.has(d.c)))return;const i=v=>Math.max(0,Math.min(99,v|0));L.set(d.c,{g:d.g,c:d.c,n:String(d.n||'').slice(0,8)||'房主',p:i(d.p),m:i(d.m),ph:d.ph?1:0,l:d.l?1:0,t:Date.now()});emit();};
+   this.w=Net.BROKERS.map(u=>new Net.Mqtt(u,[TOP+'+'],on,emit));this.wv=setInterval(emit,1000);emit();},
+ unwatch(){clearInterval(this.wv);if(this.w)for(const m of this.w)m.end();this.w=null;},
+ wake(){if(this.w)for(const m of this.w)m.wake();},
+ /* 連結和 QR Code 帶上密碼，房主給的人就不用輸入 */
+ tag(){return this.pw&&this.hv?'#'+this.pw:'';},
+ url(r,pw){return BASE+GAMES[r.g][1]+'/?r='+r.c+'&go=1'+(pw?'#'+pw:'');},
+ ask(msg){return new Promise(res=>{const o=mk('div','rm-pw'),b=mk('div'),i=mk('input'),w=mk('div'),n=mk('button','','取消'),y=mk('button','ok','進入');i.inputMode='numeric';i.maxLength=4;i.setAttribute('aria-label','房間密碼');const end=v=>{o.remove();res(v);};n.onclick=()=>end(null);y.onclick=()=>{const v=i.value.replace(/\D/g,'');if(v.length===4)end(v);else i.focus();};i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')y.onclick();};w.append(n,y);b.append(mk('p','',msg||'這個房間要輸入 4 碼密碼'),i,w);o.append(b);document.body.append(o);i.focus();});},
+ /* 列表畫面：join(room, pw) */
+ list(box,g,join){box.classList.add('rm');box.textContent='';const h=mk('div','rm-h'),s=mk('small'),L=mk('div','rm-l');h.append(mk('span','','正在開的房間'),s);box.append(h,L);
+   this.watch(g,(A,up)=>{s.textContent=up?A.length?A.length+' 間':'':'連線中…';L.textContent='';if(!A.length){L.append(mk('div','rm-e',up?'目前沒有人開房，你可以開一間':'正在找房間…'));return;}
+     for(const r of A){const b=mk('button','rm-i'),f=r.p>=r.m&&r.c!==last();b.type='button';if(!g){const i=mk('i','',GAMES[r.g][0]);i.style.background=GAMES[r.g][2];b.append(i);}b.append(mk('b','',(r.l?'🔒 ':'')+r.n),mk('span','',r.p+'／'+r.m+' 人'),mk('em','',f?'已滿':r.ph?'進行中':'可加入'));b.disabled=f;b.onclick=async()=>{let pw='';if(r.l){pw=await this.ask();if(!pw)return;}keep(r.c);join(r,pw);};L.append(b);}});},
+ /* 房主的設定：密碼、要不要出現在列表 */
+ setup(box){box.classList.add('rm-set');const d=()=>{box.textContent='';const a=mk('button','',this.pw?'密碼：'+this.pw:'設定密碼'),b=mk('button','','出現在列表：'+(this.show?'是':'否'));a.type=b.type='button';a.onclick=async()=>{if(this.pw){this.pw='';}else{const v=await this.ask('設定 4 碼數字密碼，知道的人才能進來');if(v)this.pw=v;}d();this.say&&this.say();this.onset&&this.onset();};b.onclick=()=>{this.show=!this.show;if(!this.show)this.bye();else this.say&&this.say();d();};box.append(a,b);};d();},
+ /* 從大廳點進來：?r=房號&go=1#密碼 */
+ from(){const q=new URLSearchParams(location.search),p=location.hash.slice(1);const c=(q.get('r')||'').toUpperCase();if(c)keep(c);return{code:c,go:q.get('go')==='1',pw:/^\d{4}$/.test(p)?p:''};}};
+window.Rooms=R;
+/* 舊版各遊戲自己記的名稱，第一次自動搬過來 */
+if(!R.name)for(const k of['sd_name','sb_name','nr_name','nf_name','dh-name','dh_name'])if(get(k)){R.name=get(k);break;}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)R.wake();});
+addEventListener('pagehide',()=>{if(R.hv)R.bye();});
 })();
 </script><script>/* 小型 QR Code 產生器（位元組模式、L 級、版本 1–5） */
 (function(){
@@ -1272,16 +1321,16 @@ const strip=p=>({id:p.id,nm:p.nm,ch:p.ch,bot:p.bot,on:p.on,win:p.win,rd:p.rd});
 function stMsg(){return{t:'st',n:H.n,ph:H.ph,opt:H.opt,pl:H.pl.map(strip),rd:H.rd,game:H.game,res:H.res,at:H.at,tv:H.tv,key:H.key,wt:H.wait.size,boss:H.tv&&(hum()[0]||{}).id||null};}
 function pub(){H.n++;H.pt=T();bcast(stMsg());}
 const free=()=>CH.map((_,i)=>i).filter(i=>!H.pl.some(p=>p.ch===i));
-function add(id,nm,bot){const f=free();const p={id,nm,ch:f[Math.random()*f.length|0],bot:!!bot,on:true,win:0,rd:0,seen:T()};H.pl.push(p);return p;}
+function add(id,nm,bot,hk){const f=free(),hi=CH.findIndex(c=>c.k===hk);const p={id,nm,ch:f.includes(hi)?hi:f[Math.random()*f.length|0],bot:!!bot,on:true,win:0,rd:0,seen:T()};H.pl.push(p);return p;}
 function hostStart(play){H={n:0,ph:'lobby',opt:{bots:8,map:-1,laps:2,lv:1,item:1},pl:[],rd:0,game:null,res:null,wait:new Map(),tv:!play};
-  if(play)add(ME,joinName||'房主');Net.allow=id=>H&&H.pl.some(p=>p.id===id);clearInterval(hostStart.iv);let l=T();hostStart.iv=setInterval(()=>{const n=T(),d=Math.min(.1,(n-l)/1000);l=n;try{hostTick(d);}catch(e){console.error(e);}},33);pub();}
+  if(play)add(ME,joinName||'房主',false,Rooms.hero);Net.allow=id=>H&&H.pl.some(p=>p.id===id);clearInterval(hostStart.iv);let l=T();hostStart.iv=setInterval(()=>{const n=T(),d=Math.min(.1,(n-l)/1000);l=n;try{hostTick(d);}catch(e){console.error(e);}},33);Rooms.host('racer',()=>H&&{n:H.tv?joinName||'大螢幕':(hum()[0]||{}).nm,p:H.pl.filter(p=>!p.bot).length+H.wait.size,m:8,ph:H.ph!=='lobby'});pub();}
 const clean=s=>String(s||'').trim().slice(0,8)||'玩家';
 function hostMsg(id,m){if(!H||!id)return;const p=H.pl.find(q=>q.id===id&&!q.bot);
   if(m.t==='ping'){Net.to(id,{t:'pong',c:m.c,h:T()});if(p)p.seen=T();return;}
-  if(m.t==='join'){if(p){p.on=true;p.seen=T();pub();return;}if(!/^[a-z0-9]{6}$/.test(id))return;
+  if(m.t==='join'){if(p){p.on=true;p.seen=T();pub();return;}if(!/^[a-z0-9]{6}$/.test(id))return;if(Rooms.pw&&m.pw!==Rooms.pw){Net.to(id,{t:'nopw'});return;}
     /* 遊戲中加入的人先排隊，下一場自動進場 */
-    if(H.ph!=='lobby'){const rm=MAX-H.pl.filter(q=>!q.bot).length;if(H.wait.has(id)||H.wait.size<rm){const nw=!H.wait.has(id);H.wait.set(id,{nm:clean(m.name),t:T()});Net.to(id,{t:'busy'});if(nw)pub();}else Net.to(id,{t:'full'});return;}
-    if(H.pl.length>=MAX){Net.to(id,{t:'full'});return;}add(id,clean(m.name));pub();return;}
+    if(H.ph!=='lobby'){const rm=MAX-H.pl.filter(q=>!q.bot).length;if(H.wait.has(id)||H.wait.size<rm){const nw=!H.wait.has(id);H.wait.set(id,{nm:clean(m.name),ch:m.ch,t:T()});Net.to(id,{t:'busy'});if(nw)pub();}else Net.to(id,{t:'full'});return;}
+    if(H.pl.length>=MAX){Net.to(id,{t:'full'});return;}add(id,clean(m.name),false,m.ch);pub();return;}
   if(!p)return;p.seen=T();if(!p.on&&m.t!=='bye'){p.on=true;pub();}
   switch(m.t){
     case'bye':p.on=false;Net.drop(id);if(H.ph==='lobby')H.pl=H.pl.filter(q=>q!==p);pub();break;
@@ -1302,7 +1351,7 @@ const ctl=()=>!!H||(!!S.boss&&S.boss===ME),order=m=>H?cmd(m):send(Object.assign(
 E.push=(d,i)=>bcast({t:'gx',k:H.game.seed,i:i||0,d});
 E.auto=i=>{const p=(H?H.pl:S.pl)[i];return!p||p.bot||!p.on;};
 /* 換場時整理座位：清掉電腦與離線的人，讓排隊的人進來 */
-function seats(){H.pl=H.pl.filter(p=>!p.bot&&p.on);const t=T();for(const[id,w]of H.wait)if(t-w.t<9000&&H.pl.length<MAX&&!H.pl.some(p=>p.id===id))add(id,w.nm);H.wait.clear();}
+function seats(){H.pl=H.pl.filter(p=>!p.bot&&p.on);const t=T();for(const[id,w]of H.wait)if(t-w.t<9000&&H.pl.length<MAX&&!H.pl.some(p=>p.id===id))add(id,w.nm,false,w.ch);H.wait.clear();}
 function round(first){const BN=['阿土','小美','大壯','妮妮','阿福','小凱','圓圓','阿哲'],need=H.opt.bots;let k=0;while(H.pl.length<need)add('bot'+k,'電腦'+BN[k++],true);
   let m=H.opt.map;if(!(m>=0)){do m=Math.random()*4|0;while(m===H.lastMap);}H.lastMap=m;H.rd=first?1:H.rd+1;H.res=null;H.game={seed:Math.random()*1e9|0,t0:0,mp:m,laps:H.opt.laps,lv:H.opt.lv,item:H.opt.item};if(first)phase('intro');else{H.at=T();startPlay(5400);}}
 function startPlay(w){H.game.t0=T()+(w||3400);H.ph='play';H.h={};H.sn=0;H.end=0;pub();ensure();D.hs(cur.s,H.h);}
@@ -1334,6 +1383,7 @@ function onMsg(m){const on=cur&&S.game&&m.k===S.game.seed&&S.ph==='play';
     case'gx':if(on)D.ev(cur.s,m.d,m.i,gt());break;
     case'busy':$('hmsg').textContent='這場正在進行，下一場會自動加入，請留在這個畫面';break;
     case'full':home('這個房間已經滿 8 人了');break;
+    case'nopw':{const c=Net.code;home('密碼不對，請再試一次');Rooms.ask('密碼不對，請再輸入一次').then(p=>{if(p)join(c,p);});break;}
     case'end':home('主機已經關閉房間');break;
   }}
 let cdn=9;
@@ -1341,20 +1391,21 @@ function enter(){if(S.game&&(S.ph==='intro'||S.ph==='play'))ensure();rkT=0;ptr.c
   if(S.ph==='play'){Aud.play(S.game.mp%2?'race2':'race',S.game.t0/1000-4);cdn=9;VW=null;}
   else if(S.ph==='result'){Aud.play('final',0);const r=S.res;setTimeout(()=>Aud.sfx(E.me<0||r.rk[E.me]===1?'win':'ok'),150);}
   else Aud.play(S.ph==='intro'?'ready':'lobby',0);if(S.ph==='intro')Aud.sfx('star');}
-function home(msg){Net.stop();clearInterval(hostStart.iv);H=null;joined=false;joinName='';sq=-1;cur=null;off=0;rtts=[];S={ph:'home',pl:[],opt:{}};setE();$('hmsg').textContent=msg||'';$('join').disabled=$('hostTv').disabled=$('hostPlay').disabled=false;Aud.play('lobby',0);ui();}
+function home(msg){Rooms.unhost();Net.stop();clearInterval(hostStart.iv);H=null;joined=false;joinName='';sq=-1;cur=null;off=0;rtts=[];S={ph:'home',pl:[],opt:{}};setE();$('hmsg').textContent=msg||'';$('join').disabled=$('hostTv').disabled=$('hostPlay').disabled=false;Aud.play('lobby',0);watch();ui();}
+const watch=()=>Rooms.list($('rooms'),'racer',(r,pw)=>join(r.c,pw));
 
 /* ═════ DOM ═════ */
 const av=(i,m)=>{const c=document.createElement('canvas');c.width=c.height=150;const x=c.getContext('2d');x.scale(1.5,1.5);ch(x,i,50,93,74,{m,ns:1,t:1});return c;};
 const mk=(tag,tx,cls)=>{const e=document.createElement(tag);if(tx!==undefined)e.textContent=tx;if(cls)e.className=cls;return e;};
-const joinUrl=()=>(/^https:/.test(location.protocol)&&!/localhost|127\.0/.test(location.host)?location.origin+location.pathname:/^http:\/\/(192|10|172)\./.test(location.href)?location.origin+location.pathname:PUB)+'?r='+Net.code;
+const joinUrl=()=>(/^https:/.test(location.protocol)&&!/localhost|127\.0/.test(location.host)?location.origin+location.pathname:/^http:\/\/(192|10|172)\./.test(location.href)?location.origin+location.pathname:PUB)+'?r='+Net.code+Rooms.tag();
 let uk='',VW=null,rkT=0;
 function seg(id,L,v,f){const b=$(id);b.textContent='';for(const[k,n,g]of L){const e=mk('button',n,k===v?'on':'');if(g!==undefined)e.prepend(Hud.thumb(g));e.onclick=()=>{Aud.sfx('tap');order({c:'opt',k:f,v:k});};b.append(e);}}
-function ui(){const p=S.ph;$('home').hidden=p!=='home';$('lobby').hidden=p!=='lobby';$('intro').hidden=p!=='intro';$('result').hidden=p!=='result';$('back').hidden=p==='home'||p==='lobby'||!ctl();$('quit').hidden=p==='home';$('bgm').hidden=Math.min(innerWidth,innerHeight)<600&&p==='play';$('tvbar').hidden=!tvOn();if(tvOn())bar(1);
+function ui(){const p=S.ph;$('hset').hidden=!H;$('home').hidden=p!=='home';$('lobby').hidden=p!=='lobby';$('intro').hidden=p!=='intro';$('result').hidden=p!=='result';$('back').hidden=p==='home'||p==='lobby'||!ctl();$('quit').hidden=p==='home';$('bgm').hidden=Math.min(innerWidth,innerHeight)<600&&p==='play';$('tvbar').hidden=!tvOn();if(tvOn())bar(1);
   const k=JSON.stringify([p,S.opt,S.pl,S.rd,S.res,S.game,Net.code,S.boss,S.wt]);if(k===uk)return;uk=k;const me=S.pl.findIndex(q=>q.id===ME);
   if(p==='lobby'){$('lobby').className='scr'+(H&&H.tv?' tv':'');$('joinbox').hidden=!H;$('code').textContent=Net.code;
     if(H){const M=QR(joinUrl()),c=$('qr');if(M){const n=M.length+8;c.width=c.height=n*8;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,n*8,n*8);x.fillStyle='#000';M.forEach((r,y)=>r.forEach((q,z)=>{if(q)x.fillRect((z+4)*8,(y+4)*8,8,8);}));}}
     const L=$('plist');L.textContent='';for(let i=0;i<MAX;i++){const q=S.pl[i],d=mk('div');if(q){d.append(av(q.ch),(i+1)+'P '+q.nm);d.style.background=PC[i]+'66';}else{d.className='e';d.append(mk('div','等待'),(i+1)+'P');}L.append(d);}
-    $('chbox').hidden=me<0;const B=$('pick');B.textContent='';CH.forEach((c,i)=>{const my=me>=0&&S.pl[me].ch===i,b=mk('button',undefined,my?'on':''),w=mk('div',undefined,'who');S.pl.forEach((q,j)=>{if(q.ch===i){const e=mk('u',(j+1)+'P');e.style.background=PC[j];w.append(e);}});b.append(av(i,my?'joy':''),c.n,w);b.title=c.d;b.onclick=()=>{Aud.sfx('ok');send({t:'ch',c:i});};B.append(b);});
+    $('chbox').hidden=me<0;const B=$('pick');B.textContent='';CH.forEach((c,i)=>{const my=me>=0&&S.pl[me].ch===i,b=mk('button',undefined,my?'on':''),w=mk('div',undefined,'who');S.pl.forEach((q,j)=>{if(q.ch===i){const e=mk('u',(j+1)+'P');e.style.background=PC[j];w.append(e);}});b.append(av(i,my?'joy':''),c.n,w);b.title=c.d;b.onclick=()=>{Aud.sfx('ok');Rooms.hero=c.k;send({t:'ch',c:i});};B.append(b);});
     $('optbox').hidden=!ctl();$('rcm').hidden=!!H;if(ctl()){const O=S.opt;seg('map',[...Track.DEF.map((m,i)=>[i,m.nm,i]),[-1,'隨機賽道']],O.map,'map');seg('laps',[1,2,3,5].map(n=>[n,n+' 圈']),O.laps,'laps');seg('lv',[[0,'輕鬆'],[1,'普通'],[2,'厲害']],O.lv,'lv');seg('item',[[1,'有道具'],[0,'純競速']],O.item,'item');seg('bots',[[0,'只有真人'],[4,'補到 4'],[6,'補到 6'],[8,'補到 8']],O.bots,'bots');
       $('start').disabled=!S.pl.some(q=>!q.bot&&q.on);$('lmsg').textContent=S.pl.length?'':'等手機加入，1 個人就能開始';}
     else $('lmsg').textContent='已加入！等'+(S.tv?' 1P ':'房主')+'開始';}
@@ -1373,22 +1424,25 @@ $('mute').onclick=()=>{Aud.unlock();Aud.mute(Aud.on);$('mute').textContent=Aud.o
 {const b=$('bgm'),f=()=>b.textContent='音樂：'+['關','小','中','大'][Aud.bgm];b.onclick=()=>{Aud.unlock();Aud.setBgm((Aud.bgm+3)%4);f();};f();}
 {const v=Pad.vib,b=$('vib'),f=()=>b.textContent=v.ok?(v.on?'震動：開':'震動：關'):'震動：不支援';b.hidden=!matchMedia('(pointer:coarse)').matches;b.onclick=()=>{if(!v.ok)return;if(v.on)navigator.vibrate(0);v.on=!v.on;localStorage.setItem('nr_vib',v.on?'1':'0');f();Pad.buzz(60);};f();}
 $('full').hidden=!document.documentElement.requestFullscreen;$('full').onclick=()=>{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});};
-$('share').onclick=async()=>{const u=joinUrl(),x='來賽車！房號 '+Net.code;try{if(navigator.share&&matchMedia('(pointer:coarse)').matches){await navigator.share({text:x,url:u});return;}}catch(e){return;}try{await navigator.clipboard.writeText(x+'\n'+u);$('lmsg').textContent='連結已複製';}catch(e){$('lmsg').textContent=u;}};
+$('share').onclick=async()=>{const u=joinUrl(),x='來賽車！房號 '+Net.code+(H&&Rooms.pw?'，密碼 '+Rooms.pw:'');try{if(navigator.share&&matchMedia('(pointer:coarse)').matches){await navigator.share({text:x,url:u});return;}}catch(e){return;}try{await navigator.clipboard.writeText(x+'\n'+u);$('lmsg').textContent='連結已複製';}catch(e){$('lmsg').textContent=u;}};
 const net=up=>{$('net').hidden=up||S.ph==='home';$('net').textContent='連線中斷，重新連線中…';};
 async function awake(){try{if(navigator.wakeLock&&!document.hidden)await navigator.wakeLock.request('screen');}catch(e){}}
-async function open(play){Aud.unlock();awake();joinName=$('name').value.trim();$('hostTv').disabled=$('hostPlay').disabled=true;$('hmsg').textContent='正在開房間…';off=0;Net.onmsg=(m,f)=>hostMsg(f,m);Net.onstate=net;try{await Net.host(ME);$('hmsg').textContent='';hostStart(play);}catch(e){home(e.message);}}
+const needName=()=>{const n=$('name').value.trim();if(!n){$('hmsg').textContent='先輸入你的名稱，之後會記住';$('name').focus();return'';}Rooms.name=n;return n;};let joinPw='';const jm=()=>({t:'join',name:joinName,ch:Rooms.hero,pw:joinPw});
+async function open(play){if(play&&!needName())return;Rooms.unwatch();Aud.unlock();awake();joinName=$('name').value.trim();$('hostTv').disabled=$('hostPlay').disabled=true;$('hmsg').textContent='正在開房間…';off=0;Net.onmsg=(m,f)=>hostMsg(f,m);Net.onstate=net;try{await Net.host(ME);$('hmsg').textContent='';hostStart(play);}catch(e){home(e.message);}}
 $('hostTv').onclick=()=>open(false);$('hostPlay').onclick=()=>open(true);
-$('join').onclick=()=>{Aud.unlock();awake();const c=$('rcode').value.trim().toUpperCase(),n=$('name').value.trim();if(!n){$('hmsg').textContent='先輸入暱稱';$('name').focus();return;}if(!Net.valid(c)){$('hmsg').textContent='房號是 5 個英文或數字，請再確認';return;}
-  localStorage.setItem('nr_name',n);joinName=n;joined=false;sq=-1;rtts=[];tries=0;upEver=0;$('join').disabled=true;$('hmsg').textContent='加入中…';let was=false;Net.onmsg=m=>{onMsg(m);if(!was&&joined){was=true;dt4=0;dtT=Date.now();Net.direct();ping();setTimeout(ping,150);setTimeout(ping,400);setTimeout(ping,900);}};Net.onstate=up=>{net(up);if(up){ping();Net.toHost({t:'join',name:n});}};Net.join(c,ME);Net.lastIn=Date.now();};
+function join(cd,pw){Aud.unlock();awake();const c=String(cd||'').trim().toUpperCase(),n=needName();if(!n)return;if(!Net.valid(c)){$('hmsg').textContent='房號是 5 個英文或數字，請再確認';return;}
+  joinPw=pw||'';Rooms.unwatch();joinName=n;joined=false;sq=-1;rtts=[];tries=0;upEver=0;$('join').disabled=true;$('hmsg').textContent='加入中…';let was=false;Net.onmsg=m=>{onMsg(m);if(!was&&joined){was=true;dt4=0;dtT=Date.now();Net.direct();ping();setTimeout(ping,150);setTimeout(ping,400);setTimeout(ping,900);}};Net.onstate=up=>{net(up);if(up){ping();Net.toHost(jm());}};Net.join(c,ME);Net.lastIn=Date.now();}
+let linkPw='';$('join').onclick=()=>join($('rcode').value,linkPw);
 const ping=()=>Net.mode==='guest'&&Net.toHost({t:'ping',c:performance.now()});let tries=0,dt4=0,dtT=0,upEver=0;
-setInterval(()=>{if(Net.mode!=='guest')return;const q=Date.now()-(Net.lastIn||0);ping();if(!joined){if(++tries%2===0)Net.toHost({t:'join',name:joinName});if(Net.up())upEver=1;if(q>25000)home(upEver?'找不到這個房間，請確認房號，並讓主機畫面保持開啟':'連不上網路中繼站，請換 Wi-Fi 或行動網路再試');return;}
+setInterval(()=>{if(Net.mode!=='guest')return;const q=Date.now()-(Net.lastIn||0);ping();if(!joined){if(++tries%2===0)Net.toHost(jm());if(Net.up())upEver=1;if(q>25000)home(upEver?'找不到這個房間，請確認房號，並讓主機畫面保持開啟':'連不上網路中繼站，請換 Wi-Fi 或行動網路再試');return;}
   if(!Net.live('host')&&Net.up()&&dt4<5&&Date.now()-dtT>9000){dt4++;dtT=Date.now();Net.direct();}
-  if(q>5000){if(Net.live('host'))Net.drop('host');Net.toHost({t:'join',name:joinName});net(false);}else if(Net.up()||Net.live('host'))net(true);if(q>60000)home('和主機失去連線');},1500);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();Net.wake();if(Net.mode==='guest'&&joined){Net.lastIn=Date.now();ping();Net.toHost({t:'join',name:joinName});}}});
+  if(q>5000){if(Net.live('host'))Net.drop('host');Net.toHost(jm());net(false);}else if(Net.up()||Net.live('host'))net(true);if(q>60000)home('和主機失去連線');},1500);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();Net.wake();if(Net.mode==='guest'&&joined){Net.lastIn=Date.now();ping();Net.toHost(jm());}}});
 addEventListener('online',()=>Net.wake());addEventListener('pagehide',e=>{if(!e.persisted&&H)Net.all(guests(),{t:'end'});});
 addEventListener('beforeunload',e=>{if(H&&H.pl.some(p=>p.id!==ME&&!p.bot)){e.preventDefault();e.returnValue='';}});
 document.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('gesturestart',e=>e.preventDefault());
-$('name').value=localStorage.getItem('nr_name')||'';const rc=(qs.get('r')||'').toUpperCase();if(Net.valid(rc)){$('rcode').value=rc;$('hbox').hidden=true;}else if(matchMedia('(pointer:fine)').matches)$('jbox').before($('hbox'));
+$('name').value=Rooms.name;$('name').onchange=()=>{Rooms.name=$('name').value;};Rooms.setup($('hset'));Rooms.onset=()=>{uk='';ui();};
+if(matchMedia('(pointer:fine)').matches)$('hostPlay').before($('hostTv'));{const f=Rooms.from();if(Net.valid(f.code)){$('rcode').value=f.code;$('dbox').open=true;linkPw=f.pw;history.replaceState(null,'',location.pathname);if(Rooms.name)setTimeout(()=>join(f.code,f.pw),300);else $('hmsg').textContent='輸入名稱後按「加入」';}}watch();
 
 /* ═════ 畫布與輸入 ═════ */
 const cv=$('cv'),c=cv.getContext('2d'),ptr=new Set();let k=1,ox=0,oy=0,vw=0,vh=0,dp=1;
